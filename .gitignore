@@ -1,0 +1,20 @@
+# --- DATOS PRIVADOS: nunca subir a GitHub ---
+# Token de sesión de Garmin (equivale a tu contraseña)
+tokens/
+.garminconnect/
+# Copias de tus series, estado y registro (datos personales)
+backups/
+estado.json
+registro.log
+# Tus entrenamientos exportados de Hevy
+*.csv
+# Archivos generados
+catalogo_garmin.json
+mapeo_sugerido.json
+mapeo_personal.json
+
+# --- Python ---
+__pycache__/
+*.pyc
+.venv/
+venv/
