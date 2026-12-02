@@ -41,9 +41,13 @@ https://connect.garmin.com/web-data/exercises/Exercises.json
 
 ### Automatizar en Windows
 
-```powershell
-schtasks /Create /SC HOURLY /MO 3 /TN "HevyAGarmin" /TR "pythonw %USERPROFILE%\hevy_a_garmin\hevy_a_garmin.py sincronizar --aplicar"
+Averigua la ruta de `pythonw.exe` (Python sin ventana) con `where pythonw` y crea la tarea desde el **Símbolo del sistema** (`cmd`, no PowerShell), cambiando esa ruta por la tuya:
+
+```bat
+schtasks /Create /SC HOURLY /MO 3 /TN "HevyAGarmin" /TR "\"C:\ruta\a\pythonw.exe\" \"%USERPROFILE%\hevy_a_garmin\hevy_a_garmin.py\" sincronizar --aplicar"
 ```
+
+Se ejecuta cada 3 horas y deja lo que hace en `registro.log`. El CSV de Hevy hay que seguir exportándolo a mano a Descargas. Más detalles en [INSTALACION.md](INSTALACION.md#parte-4--automatizar-con-una-tarea-programada-windows).
 
 ## Seguridad
 
