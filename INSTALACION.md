@@ -1,281 +1,219 @@
-# Instrucciones de montaje de hevy_a_garmin
+# Instrucciones de montaje de hevy-sync-garmin (Linux)
 
-Hay dos máquinas y cada una tiene su papel:
+Guía paso a paso para instalar y usar el script en Linux. Los comandos están probados en Kali y valen igual para Debian, Ubuntu y derivadas.
 
-- **Linux**: aquí está el repositorio de GitHub (se crea, se sube y se actualiza desde aquí).
-- **Windows**: aquí se ejecuta el script (y la tarea programada).
-
-El orden es: **1)** publicar el repositorio desde Linux, **2)** descargarlo e instalarlo en Windows, **3)** primera prueba real, **4)** automatizar.
+El orden es: **1)** preparar el sistema, **2)** descargar e instalar, **3)** iniciar sesión en Garmin, **4)** primera prueba, **5)** automatizar (opcional) y **6)** mantenerlo al día.
 
 ---
 
-## Parte 1 — Publicar el repositorio en GitHub (Linux)
+## Parte 1 — Preparar el sistema
 
-### 1.1 Instalar git y gh
-
-```bash
-sudo apt update
-sudo apt install git gh
-```
-
-- `sudo apt update`: actualiza la lista de paquetes disponibles (no instala nada).
-- `sudo apt install git gh`: instala **git** (control de versiones) y **gh** (la herramienta oficial de GitHub para la terminal). Si tu distribución no trae `gh`, sigue las instrucciones de https://cli.github.com.
-
-### 1.2 Decirle a git quién eres (solo la primera vez)
+### 1.1 Comprobar Python y git
 
 ```bash
-git config --global user.name "Tu Nombre"
-git config --global user.email "tu-email@ejemplo.com"
-```
-
-- Cada commit lleva un autor; estas dos órdenes lo guardan para todos tus repositorios (`--global`). Usa el email de tu cuenta de GitHub (o el `...@users.noreply.github.com` si no quieres que se vea el tuyo).
-
-### 1.3 Iniciar sesión en GitHub
-
-```bash
-gh auth login
-```
-
-- Abre un asistente: elige **GitHub.com**, protocolo **HTTPS**, responde **Yes** a usar tus credenciales con git, y **Login with a web browser**. Te da un código, lo pegas en el navegador y listo. Desde ese momento `git push` funciona sin pedir contraseña.
-
-### 1.4 Crear la carpeta del proyecto con los archivos
-
-```bash
-mkdir -p ~/proyectos/hevy_a_garmin
-cd ~/proyectos/hevy_a_garmin
-```
-
-- `mkdir -p`: crea la carpeta (y las intermedias si faltan; no da error si ya existe).
-- `cd`: entra en ella.
-
-Copia dentro los 5 archivos: `hevy_a_garmin.py`, `requirements.txt`, `README.md`, `.gitignore` y `INSTALACION.md` (este documento). `CONTEXTO_PROYECTO.md` es opcional.
-
-Comprueba que están (el `-a` muestra también los ocultos, como `.gitignore`):
-
-```bash
-ls -a
-```
-
-### 1.5 Convertir la carpeta en repositorio y revisar qué se va a subir
-
-```bash
-git init -b main
-git add .
-git status
-```
-
-- `git init -b main`: crea el repositorio (la carpeta oculta `.git`) con la rama principal llamada `main`.
-- `git add .`: prepara todos los archivos para el commit, **excepto** los que excluye `.gitignore` (tokens, copias, CSV...).
-- `git status`: lista lo que entrará en el commit. **Revísalo**: solo deben salir los archivos del 1.4. Si aparece un `.csv`, una carpeta `tokens/` o `backups/`, para y avísame.
-
-### 1.6 Primer commit
-
-```bash
-git commit -m "Primera versión de hevy_a_garmin"
-```
-
-- Guarda una «foto» de los archivos preparados, con ese mensaje. De momento solo existe en tu ordenador.
-
-### 1.7 Crear el repositorio en GitHub y subirlo
-
-```bash
-gh repo create hevy_a_garmin --public --source=. --remote=origin --push
-```
-
-- `gh repo create hevy_a_garmin`: crea el repositorio en tu cuenta de GitHub.
-- `--public`: visible para todos. Usa `--private` si prefieres que solo lo veas tú.
-- `--source=.`: usa la carpeta actual como origen.
-- `--remote=origin`: la conecta con GitHub bajo el nombre habitual `origin`.
-- `--push`: sube el commit en el mismo paso.
-
-Para verlo en el navegador: `gh repo view --web`.
-
----
-
-## Parte 2 — Instalar en Windows
-
-Todo en **PowerShell** (botón Inicio → escribe «PowerShell»), salvo donde se diga lo contrario.
-
-### 2.1 Instalar Python y Git
-
-```powershell
-winget install -e --id Python.Python.3.12
-winget install -e --id Git.Git
-```
-
-- `winget` es el instalador de programas de Windows. `-e --id` instala exactamente ese paquete.
-- Python 3.12 o superior es obligatorio (lo exige `garminconnect`). Git hace falta para descargar el repositorio y actualizarlo.
-
-**Cierra PowerShell y ábrelo de nuevo** para que reconozca los programas nuevos, y comprueba:
-
-```powershell
-python --version
+python3 --version
 git --version
 ```
 
-- Deben mostrar `Python 3.12.x` (o superior) y una versión de git. Si `python` abre la Microsoft Store, ve a *Configuración → Aplicaciones → Configuración avanzada de aplicaciones → Alias de ejecución de aplicaciones* y desactiva `python.exe` y `python3.exe`.
+- `python3 --version` muestra la versión de Python. Necesitas **3.12 o superior**.
+- `git --version` muestra la versión de git, el programa con el que descargarás el repositorio. Si alguno dice `command not found`, instálalo en el paso siguiente.
 
-### 2.2 Descargar el repositorio
+### 1.2 Instalar lo que falte
 
-```powershell
-git clone https://github.com/TU_USUARIO/hevy_a_garmin.git "$env:USERPROFILE\hevy_a_garmin"
-cd "$env:USERPROFILE\hevy_a_garmin"
+```bash
+sudo apt update
+sudo apt install git python3-venv
 ```
 
-- `git clone`: descarga el repositorio en `C:\Users\<tú>\hevy_a_garmin`. Cambia `TU_USUARIO` por tu usuario de GitHub. Si el repositorio es privado, se abrirá el navegador para que inicies sesión.
-- `$env:USERPROFILE` es tu carpeta de usuario. Usamos esa ruta porque es **la misma carpeta donde el script guarda sus datos** (tokens, copias, registro) y la que usa la tarea programada. El `.gitignore` evita que esos datos acaben en git.
-- Si la carpeta ya existe (por ejemplo, de una prueba anterior), `git clone` fallará: renómbrala antes.
+- `sudo apt update` descarga la lista actualizada de paquetes. No instala nada.
+- `sudo apt install git python3-venv` instala git y el módulo que permite crear entornos virtuales de Python. Si ya los tienes, apt te lo dirá y no hará nada.
+
+---
+
+## Parte 2 — Descargar e instalar
+
+### 2.1 Descargar el repositorio
+
+```bash
+git clone https://github.com/spaniart/hevy-sync-garmin.git ~/proyectos/hevy-sync-garmin
+cd ~/proyectos/hevy-sync-garmin
+```
+
+- `git clone` descarga el repositorio en `~/proyectos/hevy-sync-garmin`. Puedes elegir otra carpeta, pero no uses `~/hevy-sync-garmin`: esa es la carpeta donde el script guarda sus datos (token, copias, registro), y conviene mantenerlas separadas.
+- `cd` entra en la carpeta. Todo lo que sigue se hace desde aquí.
+
+### 2.2 Crear y activar el entorno virtual
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+```
+
+- `python3 -m venv .venv` crea un Python aparte dentro de la carpeta `.venv`. Hace falta porque muchas distribuciones no dejan instalar librerías con `pip` en el Python del sistema (verías el error `externally-managed-environment`).
+- `source .venv/bin/activate` lo activa: aparecerá `(.venv)` delante del indicador de la terminal. **Hay que activarlo cada vez que abras una terminal nueva.** Para salir, `deactivate`.
 
 ### 2.3 Instalar las librerías
 
-```powershell
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
+```bash
+pip install -r requirements.txt
 ```
 
-- La primera actualiza `pip` (el instalador de librerías de Python).
-- La segunda instala lo que dice `requirements.txt`: `garminconnect` (conexión con Garmin) y `curl_cffi` (hace que las peticiones parezcan de Chrome).
-
-### 2.4 Iniciar sesión en Garmin (una sola vez)
-
-```powershell
-python hevy_a_garmin.py login
-```
-
-- Te pide email y contraseña de Garmin (la contraseña no se ve al escribir y **no se guarda**). Si tienes verificación en dos pasos, te pedirá el código MFA.
-- Guarda un **token de sesión** en `hevy_a_garmin\tokens`. Ese token da acceso a tu cuenta: no lo compartas ni lo subas (ya está en `.gitignore`).
+- Instala lo que dice `requirements.txt`: `garminconnect` (conexión con Garmin) y `curl_cffi` (hace que las peticiones parezcan de Chrome). Debe terminar con `Successfully installed ...`.
 
 ---
 
-## Parte 3 — Primera prueba real
-
-### 3.1 Exportar el CSV de Hevy
-
-En la app de Hevy: **Perfil → Ajustes → Exportar e importar datos → Exportar entrenamientos**. Lleva el archivo a la carpeta **Descargas** del PC con Windows (por correo, OneDrive, Drive...). El script coge automáticamente el CSV de Hevy más reciente de Descargas.
-
-Requisito: el entrenamiento también debe estar grabado en el reloj como **Entrenamiento de fuerza**, y haber empezado como mucho 90 minutos antes o después que en Hevy.
-
-### 3.2 Revisar cómo se traducen los ejercicios
-
-```powershell
-python hevy_a_garmin.py mapeo
-```
-
-- Descarga el catálogo de ejercicios de Garmin y muestra a qué ejercicio de Garmin corresponde cada uno de Hevy, y cómo lo decidió (`manual`, `automático`, `solo categoría` o `comodín`).
-- Si alguno está mal: copia `mapeo_sugerido.json` como `mapeo_personal.json` (en la misma carpeta), ábrelo con el Bloc de notas y cambia el valor con el formato `CATEGORIA/EJERCICIO` (o solo `CATEGORIA`). Vuelve a ejecutar `mapeo` hasta que te guste.
-
-```powershell
-Copy-Item mapeo_sugerido.json mapeo_personal.json
-notepad mapeo_personal.json
-```
-
-### 3.3 Simulacro (no cambia nada)
-
-```powershell
-python hevy_a_garmin.py sincronizar
-```
-
-- Busca cada entrenamiento de Hevy de los últimos 14 días, le asigna una actividad del reloj y enseña qué series escribiría y en qué modo (`rellenar` o `reemplazar`). **No toca Garmin**.
-- Revisa que cada entreno se empareja con la actividad correcta. Para probar con uno solo, limita los días: `python hevy_a_garmin.py sincronizar --dias 2`.
-
-### 3.4 Escribir de verdad
-
-```powershell
-python hevy_a_garmin.py sincronizar --aplicar --dias 2
-```
-
-- Igual que el simulacro, pero esta vez guarda una copia de seguridad en `backups\`, escribe las series en Garmin y vuelve a leer la actividad para comprobarlo.
-- Empieza con `--dias 2` para tocar una sola actividad en la primera prueba.
-- Abre la actividad en Garmin Connect (web o app) y comprueba ejercicios, repeticiones y peso. **Atención** si sale `⚠ ... Garmin no guardó el ejercicio`: es el riesgo conocido de que Garmin ignore el nombre del ejercicio en actividades del reloj.
-
-### 3.5 Si algo sale mal: deshacer
-
-```powershell
-python hevy_a_garmin.py restaurar 1234567890
-```
-
-- Cambia el número por el id de la actividad (sale en el registro y en la URL de Garmin Connect). Recupera las series originales desde la copia más antigua de `backups\` y la quita de `estado.json` para que se pueda volver a sincronizar.
-
----
-
-## Parte 4 — Automatizar con una tarea programada (Windows)
-
-Solo cuando la parte 3 haya ido bien.
-
-### 4.1 Averiguar la ruta de pythonw
-
-```powershell
-where.exe pythonw
-```
-
-- `pythonw` es Python **sin ventana** (para que la tarea no te abra una consola cada vez). Esta orden muestra su ruta completa; cópiala. (En PowerShell hay que escribir `where.exe`, porque `where` a secas es otra cosa.)
-
-### 4.2 Crear la tarea
-
-Esta orden, en **Símbolo del sistema** (`cmd`), no en PowerShell, porque así `%USERPROFILE%` y las comillas funcionan sin sorpresas. Sustituye la ruta de `pythonw` por la tuya:
-
-```bat
-schtasks /Create /SC HOURLY /MO 3 /TN "HevyAGarmin" /TR "\"C:\Users\TU_USUARIO\AppData\Local\Programs\Python\Python312\pythonw.exe\" \"%USERPROFILE%\hevy_a_garmin\hevy_a_garmin.py\" sincronizar --aplicar"
-```
-
-- `schtasks /Create`: crea una tarea en el Programador de tareas de Windows.
-- `/SC HOURLY /MO 3`: se repite cada 3 horas.
-- `/TN "HevyAGarmin"`: nombre de la tarea.
-- `/TR "..."`: lo que ejecuta: pythonw + el script + `sincronizar --aplicar`. Los `\"` son comillas dentro de las comillas, por si tu ruta tiene espacios.
-- Por defecto la tarea se ejecuta con tu usuario y solo cuando tienes la sesión de Windows iniciada.
-
-### 4.3 Probarla y vigilarla
-
-```bat
-schtasks /Run /TN "HevyAGarmin"
-schtasks /Query /TN "HevyAGarmin" /V /FO LIST
-type "%USERPROFILE%\hevy_a_garmin\registro.log"
-```
-
-- `/Run`: la lanza ahora mismo, sin esperar 3 horas.
-- `/Query ... /V /FO LIST`: muestra su estado y el resultado de la última ejecución (`0` = bien).
-- `type registro.log`: como pythonw no tiene ventana, todo lo que hace queda en este archivo. Si el token caduca, aquí verás «No hay sesión válida»: repite `python hevy_a_garmin.py login`.
-
-Para borrarla: `schtasks /Delete /TN "HevyAGarmin" /F` (`/F` = sin pedir confirmación).
-
-**Ojo:** la tarea no puede descargar el CSV de Hevy por ti. Después de entrenar tienes que exportarlo y dejarlo en Descargas; la tarea se encarga del resto. Los entrenamientos ya sincronizados se apuntan en `estado.json` y no se repiten.
-
----
-
-## Parte 5 — Mantener el proyecto al día
-
-**Si cambias el código (en Linux):**
+## Parte 3 — Iniciar sesión en Garmin (una sola vez)
 
 ```bash
-cd ~/proyectos/hevy_a_garmin
+python hevy_sync_garmin.py login
+```
+
+- Te pide el email y la contraseña de Garmin. La contraseña no se ve al escribir y **no se guarda**. Si tienes verificación en dos pasos, te pedirá el código MFA.
+- Guarda un **token de sesión** en `~/hevy-sync-garmin/tokens`. Ese token da acceso a tu cuenta: no lo compartas.
+- Si va bien, verás `Logged in as Tu Nombre` (*sesión iniciada como...*).
+
+---
+
+## Parte 4 — Primera prueba
+
+### 4.1 Exportar el CSV de Hevy
+
+En la app de Hevy: **Perfil → Ajustes → Exportar e importar datos → Exportar entrenamientos**. Lleva el archivo a tu carpeta de **descargas** de Linux (`~/Descargas` o `~/Downloads`, según cómo esté configurado tu escritorio): por correo, Google Drive o desde la web de Hevy en el navegador. El script coge automáticamente el CSV de Hevy más reciente de esa carpeta.
+
+Comprueba que está:
+
+```bash
+ls -l ~/Descargas/*.csv ~/Downloads/*.csv 2>/dev/null
+```
+
+- Lista los CSV de las dos carpetas posibles. `2>/dev/null` oculta el aviso de la carpeta que no exista.
+
+Requisito: el entrenamiento también debe estar grabado en el reloj como **Entrenamiento de fuerza** y haber empezado como mucho 90 minutos antes o después que en Hevy.
+
+### 4.2 Revisar cómo se traducen los ejercicios
+
+```bash
+python hevy_sync_garmin.py map
+```
+
+- Descarga el catálogo de ejercicios de Garmin y muestra a qué ejercicio de Garmin corresponde cada uno de Hevy. La columna **HOW** (*cómo*) dice cómo lo decidió: `manual` (tu archivo de mapeo), `automatic` (*automático*), `category only` (*solo la categoría*) o `fallback` (*comodín*: no encontró nada).
+- Si alguno está mal, copia la plantilla que acaba de generar y edítala:
+
+```bash
+cp ~/hevy-sync-garmin/suggested_mapping.json ~/hevy-sync-garmin/custom_mapping.json
+nano ~/hevy-sync-garmin/custom_mapping.json
+```
+
+- `cp` copia el mapeo sugerido como tu mapeo personal.
+- `nano` lo abre para editarlo. Cambia el valor de cada ejercicio con el formato `CATEGORIA/EJERCICIO` (o solo `CATEGORIA`). Guarda con **Ctrl+O** e Intro, y sal con **Ctrl+X**.
+- Para encontrar el nombre válido de Garmin, usa `python hevy_sync_garmin.py search <palabras>` (*buscar*), por ejemplo `search cat camel`. Vuelve a ejecutar `map` hasta que todo te cuadre: los corregidos deben salir como `manual`.
+- Guía completa, con ejemplos, en la sección **Ejercicios personalizados** del [README](README.md#ejercicios-personalizados-y-corregir-la-traducción).
+
+### 4.3 Simulacro (no cambia nada)
+
+```bash
+python hevy_sync_garmin.py sync
+```
+
+- Busca cada entrenamiento de Hevy de los últimos 14 días, le asigna una actividad del reloj y enseña qué series escribiría y en qué modo: `fill` (*rellenar*: el reloj contó las mismas series que Hevy y se conservan sus tiempos) o `replace` (*reemplazar*: se reparten las series de Hevy por la sesión). **No toca Garmin**.
+- Revisa que cada entreno se empareja con la actividad correcta. Para probar con uno solo, limita los días: `python hevy_sync_garmin.py sync --days 2`.
+
+### 4.4 Escribir de verdad
+
+```bash
+python hevy_sync_garmin.py sync --apply --days 2
+```
+
+- Igual que el simulacro, pero esta vez guarda una copia de seguridad en `~/hevy-sync-garmin/backups/`, escribe las series en Garmin y vuelve a leer la actividad para comprobarlo.
+- Empieza con `--days 2` para tocar una sola actividad en la primera prueba.
+- Si todo va bien, verás `✓ Written and verified` (*escrito y comprobado*).
+- Abre la actividad en Garmin Connect (web o app) y comprueba ejercicios, repeticiones y peso. Garmin muestra los nombres de los ejercicios en el idioma de tu cuenta.
+
+### 4.5 Si algo sale mal: deshacer
+
+```bash
+python hevy_sync_garmin.py restore 1234567890
+```
+
+- Cambia el número por el id de la actividad (sale en la salida del script y en la URL de Garmin Connect). Recupera las series originales desde la copia más antigua de `backups/` y quita la actividad de `state.json` para que se pueda volver a sincronizar.
+
+---
+
+## Parte 5 — Automatizar con cron (opcional)
+
+Solo cuando la parte 4 haya ido bien.
+
+```bash
+crontab -e
+```
+
+- Abre tu lista de tareas programadas (*crontab*). La primera vez te preguntará qué editor usar: elige `nano`.
+
+Añade al final esta línea, guarda (**Ctrl+O**, Intro) y sal (**Ctrl+X**):
+
+```
+0 */3 * * * $HOME/proyectos/hevy-sync-garmin/.venv/bin/python $HOME/proyectos/hevy-sync-garmin/hevy_sync_garmin.py sync --apply >/dev/null 2>&1
+```
+
+- `0 */3 * * *`: en el minuto 0, cada 3 horas, todos los días.
+- `.venv/bin/python`: usa directamente el Python del entorno virtual, así que no hace falta activarlo.
+- `sync --apply`: sincroniza y escribe.
+- `>/dev/null 2>&1`: descarta lo que saldría por pantalla, porque ya queda todo en `~/hevy-sync-garmin/sync.log`.
+
+Para comprobarlo:
+
+```bash
+crontab -l
+tail -n 20 ~/hevy-sync-garmin/sync.log
+```
+
+- `crontab -l` muestra tus tareas programadas.
+- `tail -n 20` enseña las 20 últimas líneas del registro. Si el token caduca, aquí verás `No valid session`: repite `python hevy_sync_garmin.py login`.
+
+**Ojo:** cron no puede descargar el CSV de Hevy por ti. Después de entrenar tienes que exportarlo y dejarlo en la carpeta de descargas; cron se encarga del resto. Los entrenamientos ya sincronizados se apuntan en `state.json` y no se repiten.
+
+---
+
+## Parte 6 — Mantenerlo al día
+
+**Para recibir la última versión:**
+
+```bash
+cd ~/proyectos/hevy-sync-garmin
+git pull
+source .venv/bin/activate
+pip install --upgrade -r requirements.txt
+```
+
+- `git pull` descarga los cambios desde GitHub. Tus datos de `~/hevy-sync-garmin` (token, copias, `state.json`, mapeo) están fuera del repositorio y no se tocan.
+- La última línea actualiza `garminconnect`, por si Garmin cambia algo y la librería lo corrige.
+
+**Si cambias el código** (y el repositorio es tuyo):
+
+```bash
 git status
 git add .
-git commit -m "Describe aquí el cambio"
+git commit -m "Qué he cambiado"
 git push
 ```
 
-- `git status`: qué ha cambiado. `git add .`: prepara los cambios. `git commit`: los guarda con un mensaje. `git push`: los sube a GitHub.
-
-**Para recibir los cambios en Windows:**
-
-```powershell
-cd "$env:USERPROFILE\hevy_a_garmin"
-git pull
-python -m pip install --upgrade -r requirements.txt
-```
-
-- `git pull`: descarga la última versión desde GitHub. Tus tokens, copias y `estado.json` no se tocan (están en `.gitignore`).
-- La última línea actualiza `garminconnect`, por si Garmin cambia algo y la librería lo corrige.
+- `git status`: qué ha cambiado (revísalo antes de seguir). `git add .`: prepara los cambios. `git commit`: los guarda con un mensaje. `git push`: los sube a GitHub.
 
 ---
 
 ## Problemas frecuentes
 
-| Mensaje | Qué hacer |
-|---|---|
-| `No hay sesión válida` | Ejecuta `python hevy_a_garmin.py login` otra vez. |
-| `Falta la librería` | `python -m pip install --upgrade garminconnect curl_cffi` |
-| `No encuentro ningún CSV de Hevy` | El CSV no está en Descargas. Muévelo ahí o usa `--csv "C:\ruta\archivo.csv"`. |
-| `no hay actividad de fuerza del reloj a ±90 min` | El reloj no grabó «Entrenamiento de fuerza» a esa hora, o la actividad aún no se ha sincronizado con Garmin Connect. |
-| `No entiendo la fecha` | Hevy exportó la fecha en un formato nuevo: pásame una línea del CSV y lo añadimos. |
-| `⚠ ... la comprobación falló` | Revisa la actividad en Garmin Connect y, si está mal, usa `restaurar <id>`. |
+El script escribe sus mensajes en inglés. Estos son los más habituales:
+
+| Mensaje | Significa | Qué hacer |
+|---|---|---|
+| `externally-managed-environment` (al usar pip) | El sistema no deja instalar en su Python | Activa el entorno virtual: `source .venv/bin/activate`. |
+| `No valid session` | No hay sesión válida | Ejecuta `python hevy_sync_garmin.py login` otra vez. |
+| `Missing library` | Falta la librería | Activa el entorno virtual e instala: `pip install -r requirements.txt`. |
+| `Can't find any Hevy CSV` | No encuentro ningún CSV de Hevy | El CSV no está en la carpeta de descargas. Muévelo ahí o usa `--csv ~/ruta/archivo.csv`. |
+| `no strength activity from the watch within ±90 min. Skipped.` | No hay actividad de fuerza del reloj a ±90 min; se omite | El reloj no grabó «Entrenamiento de fuerza» a esa hora, o la actividad aún no se ha sincronizado con Garmin Connect. |
+| `Can't understand the date` | No entiendo la fecha | Hevy exportó la fecha en un formato nuevo: hay que añadirlo al script. |
+| `✓ Written and verified` | Escrito y comprobado | Todo bien. |
+| `⚠ Garmin answered, but the check failed` | Garmin respondió, pero la comprobación falló | Revisa la actividad en Garmin Connect y, si está mal, usa `restore <id>`. |
+| `ERROR while writing` | Error al escribir | No se ha cambiado nada; la copia está en `backups`. |
+| `Renamed .../hevy_a_garmin -> .../hevy-sync-garmin` y `Renamed estado.json -> state.json` | Carpeta y archivos renombrados | Solo sale una vez si venías de la versión anterior (`hevy_a_garmin`): tus datos se conservan con los nombres nuevos. |
