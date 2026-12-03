@@ -12,12 +12,6 @@ sync.log
 garmin_catalog.json
 suggested_mapping.json
 custom_mapping.json
-# Same files with the names of the first (Spanish) version
-estado.json
-registro.log
-catalogo_garmin.json
-mapeo_sugerido.json
-mapeo_personal.json
 
 # --- Python ---
 __pycache__/

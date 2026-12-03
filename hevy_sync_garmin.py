@@ -16,15 +16,19 @@ How it works:
   5. Reads the activity again to check that Garmin saved the changes.
 
 Commands:
-  python hevy_sync_garmin.py login          -> log in to Garmin (once)
+  python hevy_sync_garmin.py login          -> log in to Garmin once and save the session token
+  python hevy_sync_garmin.py logout         -> delete the saved session token
   python hevy_sync_garmin.py map            -> show how each exercise is translated
   python hevy_sync_garmin.py search <words> -> search Garmin's catalog for an exercise name
   python hevy_sync_garmin.py sync           -> DRY RUN: shows what it would do, changes nothing
   python hevy_sync_garmin.py sync --apply   -> really writes to Garmin
   python hevy_sync_garmin.py restore <id>   -> undoes the changes to an activity
 
-The Spanish names of the first version (mapeo, sincronizar, --aplicar,
-restaurar) still work as aliases.
+  Add --ask-password to sync or restore to log in on that run only, without
+  saving any session token (it can't be used from cron).
+
+Spanish aliases: iniciar-sesion, cerrar-sesion, mapeo, buscar, sincronizar, restaurar,
+--aplicar, --dias, --pedir-contrasena.
 
 Uses Garmin Connect's UNOFFICIAL API (python-garminconnect library).
 Garmin may change it without notice. Personal project, not affiliated with
@@ -32,11 +36,16 @@ Hevy or Garmin.
 """
 
 import argparse
+import atexit
 import csv
 import difflib
 import getpass
 import json
+import os
 import re
+import shutil
+import sys
+import tempfile
 import time
 import urllib.request
 from datetime import datetime, timedelta
@@ -65,7 +74,6 @@ def downloads_dir():
 
 
 DATA_DIR = Path.home() / "hevy-sync-garmin"       # state, backups, tokens
-LEGACY_DATA_DIR = Path.home() / "hevy_a_garmin"   # data folder of the first version
 CSV_DIR = downloads_dir()                         # where to look for the Hevy CSV
 WINDOW_MINUTES = 90        # max difference between the Hevy and the watch start time
 DAYS_BACK = 14             # only workouts from the last N days are touched
@@ -81,16 +89,6 @@ CUSTOM_MAPPING = DATA_DIR / "custom_mapping.json"
 SUGGESTED_MAPPING = DATA_DIR / "suggested_mapping.json"
 LOG = DATA_DIR / "sync.log"
 
-# File names used by the first (Spanish) version -> current names
-LEGACY_FILES = {
-    "estado.json": STATE,
-    "catalogo_garmin.json": CATALOG_CACHE,
-    "mapeo_personal.json": CUSTOM_MAPPING,
-    "mapeo_sugerido.json": SUGGESTED_MAPPING,
-    "registro.log": LOG,
-}
-
-
 def log(msg):
     """Prints to the screen and appends to sync.log (useful for scheduled runs)."""
     line = f"[{datetime.now():%Y-%m-%d %H:%M:%S}] {msg}"
@@ -101,27 +99,6 @@ def log(msg):
             f.write(line + "\n")
     except OSError:
         pass
-
-
-def migrate_legacy_files():
-    """Moves the data of older versions (~/hevy_a_garmin, Spanish file names)
-    to the current folder and names, so nothing is lost."""
-    renamed = []
-    if LEGACY_DATA_DIR.is_dir() and not DATA_DIR.exists():
-        if (LEGACY_DATA_DIR / ".git").exists():
-            # The old folder is also a git clone: don't move the repository
-            print(f"NOTE: {LEGACY_DATA_DIR} is a git repository, so its data was not moved. "
-                  f"Move tokens/, backups/ and the .json files to {DATA_DIR} by hand.")
-        else:
-            LEGACY_DATA_DIR.rename(DATA_DIR)
-            renamed.append(f"{LEGACY_DATA_DIR} -> {DATA_DIR}")
-    for old_name, new_path in LEGACY_FILES.items():
-        old_path = DATA_DIR / old_name
-        if old_path.exists() and not new_path.exists():
-            old_path.rename(new_path)
-            renamed.append(f"{old_name} -> {new_path.name}")
-    for item in renamed:        # log only after renaming, so registro.log moves too
-        log(f"Renamed {item}")
 
 
 # ---------------------------------------------------------------------------
@@ -348,25 +325,42 @@ def load_custom_mapping():
 # ---------------------------------------------------------------------------
 # 3. CONNECTING TO GARMIN CONNECT
 # ---------------------------------------------------------------------------
-def connect(interactive=False):
+def connect(interactive=False, ask_password=False):
+    """Returns a logged-in Garmin client.
+
+    - default:               reuses the session token saved by `login`
+    - interactive=True:      asks for email/password and SAVES the token (the `login` command)
+    - ask_password=True:     asks for email/password every time and saves NOTHING:
+                             the token only lives in a temporary folder that is
+                             deleted when the script ends (the --ask-password option)
+    """
     try:
         from garminconnect import Garmin
     except ImportError:
         raise SystemExit("Missing library. Run: python -m pip install --upgrade garminconnect curl_cffi")
 
-    TOKENS.mkdir(parents=True, exist_ok=True)
+    if ask_password:
+        if not sys.stdin.isatty():
+            raise SystemExit("--ask-password needs a terminal to type the password in "
+                             "(it can't be used from cron). Use the saved session instead.")
+        temp_tokens = tempfile.mkdtemp(prefix="hevy-sync-garmin-")
+        atexit.register(shutil.rmtree, temp_tokens, ignore_errors=True)
+        os.environ["GARMINTOKENS"] = temp_tokens   # keep the library away from its default folder
+        g = _login_with_password(Garmin, temp_tokens)
+        log("Logged in for this run only; no session token was saved.")
+        return g
+
     if not interactive:
         try:
             g = Garmin()
             g.login(str(TOKENS))      # reuses the saved session; does NOT store your password
             return g
         except Exception as e:
-            raise SystemExit(f"No valid session ({e}). Run: python hevy_sync_garmin.py login")
+            raise SystemExit(f"No valid session ({e}). Run: python hevy_sync_garmin.py login "
+                             f"(or add --ask-password to log in just for this run)")
 
-    email = input("Garmin email: ").strip()
-    password = getpass.getpass("Garmin password (not shown, not stored): ")
-    g = Garmin(email=email, password=password, prompt_mfa=lambda: input("MFA code: ").strip())
-    g.login(str(TOKENS))
+    TOKENS.mkdir(parents=True, exist_ok=True)
+    g = _login_with_password(Garmin, str(TOKENS))
     # Depending on the library version, save the tokens explicitly
     for attr in ("garth", "client"):
         obj = getattr(g, attr, None)
@@ -375,6 +369,14 @@ def connect(interactive=False):
                 obj.dump(str(TOKENS))
             except Exception:
                 pass
+    return g
+
+
+def _login_with_password(Garmin, tokenstore):
+    email = input("Garmin email: ").strip()
+    password = getpass.getpass("Garmin password (not shown, not stored): ")
+    g = Garmin(email=email, password=password, prompt_mfa=lambda: input("MFA code: ").strip())
+    g.login(tokenstore)
     return g
 
 
@@ -505,8 +507,6 @@ def verify(g, activity_id, payload):
 def load_state():
     if STATE.exists():
         state = json.loads(STATE.read_text(encoding="utf-8"))
-        if "synced" not in state and "sincronizados" in state:   # Spanish version
-            state["synced"] = state.pop("sincronizados")
         state.setdefault("synced", {})
         return state
     return {"synced": {}}
@@ -534,7 +534,21 @@ def cmd_login(_args):
         name = g.get_full_name()
     except Exception:
         pass
-    log(f"Logged in{(' as ' + name) if name else ''}. Tokens in {TOKENS}")
+    log(f"Logged in{(' as ' + name) if name else ''}. Session token saved in {TOKENS}")
+
+
+def cmd_logout(_args):
+    """Deletes the saved session token, so the next run needs a new login."""
+    if TOKENS.exists():
+        shutil.rmtree(TOKENS)
+        log(f"Saved session deleted ({TOKENS}).")
+    else:
+        print("There was no saved session.")
+    legacy = Path.home() / ".garminconnect"
+    if legacy.exists():
+        print(f"NOTE: {legacy} also holds Garmin tokens (the library's default folder). "
+              f"Delete it too if you don't use it for anything else: rm -r {legacy}")
+    print("From now on, use --ask-password to log in on each run, or `login` to save a session again.")
 
 
 def get_csv(args):
@@ -600,7 +614,7 @@ def cmd_sync(args):
     if not catalog:
         log("WARNING: no Garmin catalog; only generic categories will be sent.")
     custom = load_custom_mapping()
-    g = connect()
+    g = connect(ask_password=args.ask_password)
 
     acts = strength_activities(g, limit - timedelta(days=1), datetime.now() + timedelta(days=1))
     used = set(state["synced"].values())
@@ -662,7 +676,7 @@ def cmd_restore(args):
     original = json.loads(backups[0].read_text(encoding="utf-8"))   # the oldest = the original
     payload = {"activityId": int(args.activity_id),
                "exerciseSets": original.get("exerciseSets") or []}
-    g = connect()
+    g = connect(ask_password=args.ask_password)
     write_sets(g, args.activity_id, payload)
     state = load_state()
     state["synced"] = {k: v for k, v in state["synced"].items()
@@ -674,7 +688,10 @@ def cmd_restore(args):
 def main():
     p = argparse.ArgumentParser(description="Copies your Hevy sets into your Garmin watch's strength activity.")
     sub = p.add_subparsers(dest="command", required=True)
-    sub.add_parser("login", help="Log in to Garmin Connect")
+    sub.add_parser("login", aliases=["iniciar-sesion"], help="Log in to Garmin Connect and save the session token")
+    sub.add_parser("logout", aliases=["cerrar-sesion"],
+                   help="Delete the saved session token").set_defaults(func=cmd_logout)
+    ask_help = "Ask for your Garmin email and password on this run and save no session token"
     for name, alias, help_text in (("map", "mapeo", "Show how exercises are translated"),
                                    ("sync", "sincronizar", "Copy Hevy sets to Garmin")):
         sp = sub.add_parser(name, aliases=[alias], help=help_text)
@@ -684,15 +701,16 @@ def main():
         if name == "sync":
             sp.add_argument("--apply", "--aplicar", action="store_true",
                             help="Really write (without it, it's a dry run)")
+            sp.add_argument("--ask-password", "--pedir-contrasena", action="store_true", help=ask_help)
     ss = sub.add_parser("search", aliases=["buscar"], help="Search Garmin's exercise catalog")
     ss.add_argument("words", nargs="+", help="Words to look for, e.g.: search cat camel")
     ss.set_defaults(func=cmd_search)
     sr = sub.add_parser("restore", aliases=["restaurar"], help="Undo the changes to an activity")
     sr.add_argument("activity_id")
+    sr.add_argument("--ask-password", "--pedir-contrasena", action="store_true", help=ask_help)
     sr.set_defaults(func=cmd_restore)
     sub.choices["login"].set_defaults(func=cmd_login)
     args = p.parse_args()
-    migrate_legacy_files()
     args.func(args)
 
 
