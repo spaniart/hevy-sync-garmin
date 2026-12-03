@@ -54,11 +54,31 @@ Se ejecuta cada 3 horas y deja lo que hace en `registro.log`. El CSV de Hevy hay
 - La carpeta `tokens/` da acceso a tu cuenta de Garmin: está en `.gitignore`, no la subas nunca.
 - Antes de cada escritura se guarda una copia en `backups/`, y `restaurar` la recupera.
 
+## Diferencias con hevy2garmin
+
+[hevy2garmin](https://github.com/drkostas/hevy2garmin), de drkostas, es el proyecto de referencia para pasar entrenamientos de Hevy a Garmin. Es mucho más completo, pero tiene otros requisitos. Esta tabla resume las diferencias según su documentación (diciembre de 2026):
+
+| | hevy2garmin | hevy_a_garmin |
+|---|---|---|
+| **Datos de Hevy** | API oficial de Hevy: necesita **Hevy Pro** | CSV que exporta la app **gratuita** |
+| **Qué hace en Garmin** | Por defecto **crea una actividad nueva** (archivo FIT). Fusionar con la actividad del reloj es opcional y una de sus estrategias sustituye la actividad del reloj por otra | **Nunca crea ni borra actividades**: solo escribe las series dentro de la actividad de fuerza que grabó el reloj |
+| **Pulso y calorías** | Calcula las calorías con una fórmula y puede añadir el pulso del reloj | Los del reloj, sin tocar (también el efecto de entrenamiento) |
+| **Emparejar con el reloj** | Solapamiento en el tiempo de al menos el 70 % | Hora de inicio a ±90 minutos |
+| **Automatización** | Sincroniza sola (Vercel, GitHub Actions, cron, Docker) | Manual: exportas el CSV y ejecutas el script (o lo programas con cron o `schtasks`) |
+| **Instalación** | Paquete de Python y de npm, panel web (Next.js) y base de datos para la versión en la nube | Un solo archivo de Python y dos librerías |
+| **Ejercicios** | Más de 433 equivalencias ya preparadas | Traducción automática contra el catálogo de Garmin + `mapeo_personal.json` para corregirla |
+| **Seguridad al escribir** | Modo `--dry-run` | Simulacro por defecto, copia de seguridad antes de cada escritura, comprobación posterior y orden `restaurar` |
+
+**¿Cuál usar?**
+
+- **hevy2garmin** si tienes Hevy Pro y quieres que todo se sincronice solo, sin tocar nada.
+- **hevy_a_garmin** si usas Hevy gratis, grabas siempre el entrenamiento con el reloj y quieres conservar intacta esa actividad (pulso, calorías y carga de entrenamiento) con un script pequeño que puedes leer de principio a fin.
+
 ## Créditos
 
 Código propio, inspirado en las ideas de estos proyectos:
 
-- [hevy2garmin](https://github.com/drkostas/hevy2garmin): fusiona entrenamientos de Hevy con la actividad del reloj mediante el endpoint `exerciseSets` (requiere Hevy Pro).
+- [hevy2garmin](https://github.com/drkostas/hevy2garmin): sincroniza Hevy con Garmin Connect a partir de la API de Hevy (requiere Hevy Pro), creando actividades nuevas o mejorando las del reloj.
 - [strong-garmin-sync](https://github.com/3stacks/strong-garmin-sync): el mismo enfoque para la app Strong.
 - [python-garminconnect](https://github.com/cyberjunky/python-garminconnect): la librería que usamos para conectar con Garmin Connect.
 
